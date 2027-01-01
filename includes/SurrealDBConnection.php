@@ -84,12 +84,32 @@ class SurrealDBConnection {
         });
     }
 
+    /**
+     * Return effective connection settings with env/constant overrides applied.
+     *
+     * Environment variables take precedence over PHP constants, which take
+     * precedence over wp_options.surreal_sync_options.
+     *
+     * @param array<string, mixed>|null $settings Optional base settings (defaults to AdminSettings::get_settings()).
+     * @return array<string, mixed>
+     */
+    static public function resolve_connection_settings( ?array $settings = null ): array {
+        $resolved = $settings ?? AdminSettings::get_settings();
+
+        foreach ( AdminSettings::get_env_overrides() as $key => $override ) {
+            $resolved[ $key ] = $override['value'];
+        }
+
+        return $resolved;
+    }
+
     static public function init_db_connection(): bool {
-        $settings = AdminSettings::get_settings();
+        $settings = self::resolve_connection_settings();
 
         // JSON/HTTP client — avoids the SDK's CBOR float16 crash on PHP 8+.
-        $protocol = in_array( $settings['db_protocol'], [ 'http', 'https' ], true )
-            ? $settings['db_protocol']
+        $raw_protocol = strtolower( (string) $settings['db_protocol'] );
+        $protocol = in_array( $raw_protocol, [ 'http', 'https' ], true )
+            ? $raw_protocol
             : 'http';
 
         $base_url = sprintf(
