@@ -34,6 +34,10 @@ class SurrealHttpClient implements SurrealClientInterface {
         $this->timeout         = $timeout;
     }
 
+    public function set_timeout( int $timeout ): void {
+        $this->timeout = $timeout;
+    }
+
     /**
      * @param array{user: string, pass: string, namespace?: string} $auth
      */

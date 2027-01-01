@@ -7,6 +7,8 @@ use Dazamate\SurrealGraphSync\Client\SurrealHttpClient;
 use Dazamate\SurrealGraphSync\Settings\AdminSettings;
 
 class SurrealDBConnection {
+    public const BOOT_PROBE_TIMEOUT = 3;
+
     static private bool $_connetion = false;
     static private SurrealClientInterface $_db;
 
@@ -120,10 +122,15 @@ class SurrealDBConnection {
         );
 
         try {
+            // Use a short total request timeout during the plugins_loaded boot
+            // probe (signin + INFO FOR DB;) so a stalled SurrealDB cannot block
+            // every WordPress page load for 30 seconds.
             $db = new SurrealHttpClient(
                 $base_url,
                 (string) $settings['db_namespace'],
-                (string) $settings['db_name']
+                (string) $settings['db_name'],
+                SurrealHttpClient::DEFAULT_CONNECT_TIMEOUT,
+                self::BOOT_PROBE_TIMEOUT
             );
 
             // System root must sign in without NS scope (NS would look up a
@@ -140,6 +147,9 @@ class SurrealDBConnection {
 
             // Cheap connectivity check.
             $db->query( 'INFO FOR DB;' );
+
+            // Restore the standard query timeout for post-boot sync operations.
+            $db->set_timeout( SurrealHttpClient::DEFAULT_TIMEOUT );
 
             self::$_db        = $db;
             self::$_connetion = true;
