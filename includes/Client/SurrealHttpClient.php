@@ -10,19 +10,32 @@ namespace Dazamate\SurrealGraphSync\Client;
  * (e.g. quantity 0.5). JSON transport avoids that third-party bug entirely.
  */
 class SurrealHttpClient implements SurrealClientInterface {
+    public const DEFAULT_CONNECT_TIMEOUT = 2;
+    public const DEFAULT_TIMEOUT = 30;
+
     private string $base_url;
     private string $namespace;
     private string $database;
+    private int $connect_timeout;
+    private int $timeout;
     private ?string $token = null;
 
     public function __construct(
         string $base_url,
         string $namespace,
-        string $database
+        string $database,
+        int $connect_timeout = self::DEFAULT_CONNECT_TIMEOUT,
+        int $timeout = self::DEFAULT_TIMEOUT
     ) {
-        $this->base_url  = rtrim( $base_url, '/' );
-        $this->namespace = $namespace;
-        $this->database  = $database;
+        $this->base_url        = rtrim( $base_url, '/' );
+        $this->namespace       = $namespace;
+        $this->database        = $database;
+        $this->connect_timeout = $connect_timeout;
+        $this->timeout         = $timeout;
+    }
+
+    public function set_timeout( int $timeout ): void {
+        $this->timeout = $timeout;
     }
 
     /**
@@ -159,7 +172,8 @@ class SurrealHttpClient implements SurrealClientInterface {
             CURLOPT_CUSTOMREQUEST  => $method,
             CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 30,
+            CURLOPT_CONNECTTIMEOUT => $this->connect_timeout,
+            CURLOPT_TIMEOUT        => $this->timeout,
             CURLOPT_POSTFIELDS     => $payload,
         ] );
 

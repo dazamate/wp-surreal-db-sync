@@ -7,6 +7,8 @@ use Dazamate\SurrealGraphSync\Client\SurrealHttpClient;
 use Dazamate\SurrealGraphSync\Settings\AdminSettings;
 
 class SurrealDBConnection {
+    public const BOOT_PROBE_TIMEOUT = 3;
+
     static private bool $_connetion = false;
     static private SurrealClientInterface $_db;
 
@@ -84,12 +86,32 @@ class SurrealDBConnection {
         });
     }
 
+    /**
+     * Return effective connection settings with env/constant overrides applied.
+     *
+     * Environment variables take precedence over PHP constants, which take
+     * precedence over wp_options.surreal_sync_options.
+     *
+     * @param array<string, mixed>|null $settings Optional base settings (defaults to AdminSettings::get_settings()).
+     * @return array<string, mixed>
+     */
+    static public function resolve_connection_settings( ?array $settings = null ): array {
+        $resolved = $settings ?? AdminSettings::get_settings();
+
+        foreach ( AdminSettings::get_env_overrides() as $key => $override ) {
+            $resolved[ $key ] = $override['value'];
+        }
+
+        return $resolved;
+    }
+
     static public function init_db_connection(): bool {
-        $settings = AdminSettings::get_settings();
+        $settings = self::resolve_connection_settings();
 
         // JSON/HTTP client — avoids the SDK's CBOR float16 crash on PHP 8+.
-        $protocol = in_array( $settings['db_protocol'], [ 'http', 'https' ], true )
-            ? $settings['db_protocol']
+        $raw_protocol = strtolower( (string) $settings['db_protocol'] );
+        $protocol = in_array( $raw_protocol, [ 'http', 'https' ], true )
+            ? $raw_protocol
             : 'http';
 
         $base_url = sprintf(
@@ -100,10 +122,15 @@ class SurrealDBConnection {
         );
 
         try {
+            // Use a short total request timeout during the plugins_loaded boot
+            // probe (signin + INFO FOR DB;) so a stalled SurrealDB cannot block
+            // every WordPress page load for 30 seconds.
             $db = new SurrealHttpClient(
                 $base_url,
                 (string) $settings['db_namespace'],
-                (string) $settings['db_name']
+                (string) $settings['db_name'],
+                SurrealHttpClient::DEFAULT_CONNECT_TIMEOUT,
+                self::BOOT_PROBE_TIMEOUT
             );
 
             // System root must sign in without NS scope (NS would look up a
@@ -120,6 +147,9 @@ class SurrealDBConnection {
 
             // Cheap connectivity check.
             $db->query( 'INFO FOR DB;' );
+
+            // Restore the standard query timeout for post-boot sync operations.
+            $db->set_timeout( SurrealHttpClient::DEFAULT_TIMEOUT );
 
             self::$_db        = $db;
             self::$_connetion = true;
